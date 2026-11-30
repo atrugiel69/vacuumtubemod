@@ -5,6 +5,12 @@ Standalone Kodi add-ons and runtime patches for running [Vacuum Tube](https://gi
 - **Per-video Dynamic SDR <-> HDR10 switching** via a self-contained **Hyprland 0.57.2** Wayland compositor add-on (`tools.hyprland`) and real-time stream detection (`hdr_state` + `hdr-watcher.py`), keeping menus and SDR videos in SDR while switching the display to HDR10 only during PQ/HLG HDR playback, and honoring Kodi's `videoscreen.maxbpc` setting.
 - **Automatic Display Refresh Rate Matching** (`23.976`–`120 Hz` with NTSC fractional pairing, configurable pre-playback hold delay, and YouTube Shorts skip option) parsed directly from stream container headers and player metadata. 1.2.1 release brings added logic to minimize refresh rate switching, leveraging clean multiples (i.e., 120Hz working fine for 60fps, 30fps, and 24fps content) and avoid switching back when already outputting a smooth refresh rate (50Hz and above).
 - **5.1 Surround Sound (Dolby Digital Plus / E-AC-3 & AC-3)** via a custom **Electron 44.5.1** (`libffmpeg.so`) runtime and a 6-channel PulseAudio ALSA sink.
+- **Subtitle, player-bar and menu features** (`vacuumtube-mod-features.patch`, all under *Settings -> Playback -> Subtitles -> Auto-translate subtitles* unless noted):
+  - Full YouTube WEB auto-translation language list (156 languages) and a compact scrollbar in the native caption menus.
+  - Arial Bold, centred and outlined captions, a caption offset, remembered auto-translate language and remembered captions on/off.
+  - Quality (HD) and Stats for nerds buttons in the player bar, Stats panel size/opacity/width/corner, a movable player bar (captions follow it) and remote keys for Stats for nerds and screenshots (saved to `/storage/screenshots`).
+  - *General -> Behavior*: choose the startup menu and the settings window size; *Appearance*: sidebar customisation; *Advanced -> Performance*: optional 45 s feed cache and faster sidebar navigation.
+  - Hungarian translation plus English strings for every new option.
 - **Zero-conflict isolation**: Does not modify LibreELEC's `tools.externalhelper` add-on or Flathub's official `rocks.shy.VacuumTube` installation.
 
 ## Quick Installation (Pre-built Releases)
@@ -40,7 +46,7 @@ Generated `.zip` packages appear under `LibreELEC.tv/target/addons/*/Generic/x86
    - Apply `vacuumtube/patches/chromium-eac3.patch` in `src/` and `vacuumtube/patches/ffmpeg-eac3.patch` in `src/third_party/ffmpeg/`.
    - Copy `vacuumtube/build/args.gn` to `src/out/Release/args.gn` and build `ninja -C out/Release electron`.
 2. **VacuumTube JS (`app.asar` with Dynamic HDR & Refresh Rate Matching)**:
-   - Clone `https://github.com/shy1132/VacuumTube.git` (`v2.1.0`), apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch` and `vacuumtube/patches/vacuumtube-refresh-rate.patch` via `git am`, and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
+   - Clone `https://github.com/shy1132/VacuumTube.git` (`v2.1.0`), apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch`, `vacuumtube/patches/vacuumtube-refresh-rate.patch` and `vacuumtube/patches/vacuumtube-mod-features.patch` (in this order) via `git am`, and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
    - Replace `dist/linux-unpacked/vacuumtube` and `dist/linux-unpacked/libffmpeg.so` with your custom Electron `v44.5.1` binaries and archive `dist/linux-unpacked/` into `vacuumtube-mod-runtime-x86_64.tar.gz`.
 
 ## Credits & License
