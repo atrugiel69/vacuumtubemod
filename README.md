@@ -4,7 +4,7 @@ Standalone Kodi add-ons and runtime patches for running [Vacuum Tube](https://gi
 
 - **Per-video Dynamic SDR <-> HDR10 switching** via a self-contained **Hyprland 0.57.2** Wayland compositor add-on (`tools.hyprland`) and real-time stream detection (`hdr_state` + `hdr-watcher.py`), keeping menus and SDR videos in SDR while switching the display to HDR10 only during PQ/HLG HDR playback, and honoring Kodi's `videoscreen.maxbpc` setting.
 - **Automatic Display Refresh Rate Matching** (`23.976`–`120 Hz` with NTSC fractional pairing, configurable pre-playback hold delay, YouTube Shorts skip option, and an optional **Ignore Fractional Refresh Rates** toggle to restrict switching to integer rates) parsed directly from stream container headers and player metadata. Uses minimal covering sets (e.g., `120 Hz` covers `60`/`30`/`24 fps`) and lazy return hysteresis to avoid redundant mode switches.
-- **Custom JS Userscripts**: Drop `.js` files into `userData/userscripts/` to run custom scripts synchronously before YouTube TV loads (`document-start`), with master and per-script toggles under **Settings -> Advanced -> Custom JS**.
+- **Custom JS Userscripts**: Drop `.js` files into `userData/userscripts/` to run custom scripts synchronously before YouTube TV loads (`document-start`), with master and per-script toggles under **Settings -> Advanced -> Custom JS** (credit to **hcliec001** on the LibreELEC forums).
 - **5.1 Surround Sound (Dolby Digital Plus / E-AC-3 & AC-3)** via a custom **Electron 44.5.1** (`libffmpeg.so`) runtime and a 6-channel PulseAudio ALSA sink.
 - **Zero-conflict isolation**: Does not modify LibreELEC's `tools.externalhelper` add-on or Flathub's official `rocks.shy.VacuumTube` installation.
 
@@ -52,5 +52,6 @@ Generated `.zip` packages appear under `LibreELEC.tv/target/addons/*/Generic/x86
 - **Hyprland**: [hyprwm/Hyprland](https://github.com/hyprwm/Hyprland) (BSD-3-Clause)
 - **LibreELEC**: [Team LibreELEC](https://libreelec.tv) (GPL-2.0-or-later)
 - **E-AC-3 Patches**: Adapted from [Alex313031/thorium](https://github.com/Alex313031/thorium)
+- **Custom JS Userscripts**: Credit to **hcliec001** (LibreELEC forums)
 
 Packaging scripts and integration code in this repository are licensed under **GPL-2.0-or-later** (see [LICENSE](LICENSE)).
