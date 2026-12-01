@@ -27,9 +27,17 @@ DATA_DIR = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
 RUNTIME_DIR = os.path.join(DATA_DIR, 'runtime')
 USER_DATA_DIR = os.path.join(DATA_DIR, 'userData')
 BINARY_PATH = os.path.join(RUNTIME_DIR, 'vacuumtube')
+RESOURCES_DIR = os.path.join(RUNTIME_DIR, 'resources')
+APP_ASAR_PATH = os.path.join(RESOURCES_DIR, 'app.asar')
+RUNTIME_VERSION_FILE = os.path.join(RUNTIME_DIR, '.runtime_version')
+APP_VERSION_FILE = os.path.join(RUNTIME_DIR, '.app_version')
 SESSION_SCRIPT = os.path.join(ADDON_PATH, 'bin', 'start-vtmod-session')
 
 APP_ID = 'rocks.shy.VacuumTubeMod'
+RUNTIME_VERSION = '44.5.1-1'
+APP_ASAR_VERSION = '1.3.0'
+LEGACY_RUNTIME_ARCHIVE = 'vacuumtube-mod-runtime-x86_64.tar.gz'
+ELECTRON_RUNTIME_ARCHIVE = 'vacuumtube-mod-electron-x86_64.tar.gz'
 FLATHUB_URL = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 
 
@@ -39,6 +47,65 @@ def log(msg: str, level: int = xbmc.LOGINFO) -> None:
 
 def notify_error(msg: str) -> None:
     xbmcgui.Dialog().notification(ADDON_NAME, msg, xbmcgui.NOTIFICATION_ERROR, 6000)
+
+
+def read_version_file(path: str) -> str:
+    try:
+        with open(path, 'r', encoding='utf-8') as vf:
+            return vf.read().strip()
+    except OSError:
+        return ''
+
+
+def write_version_file(path: str, version: str) -> None:
+    with open(path, 'w', encoding='utf-8') as vf:
+        vf.write(f'{version}\n')
+
+
+def migrate_legacy_settings(settings) -> None:
+    release_url = settings.getString('release_url').strip()
+    if release_url.endswith(f'/{LEGACY_RUNTIME_ARCHIVE}'):
+        migrated_url = f"{release_url[:-len(LEGACY_RUNTIME_ARCHIVE)]}{ELECTRON_RUNTIME_ARCHIVE}"
+        settings.setString('release_url', migrated_url)
+        log(f'Migrated release_url to {migrated_url}')
+
+    local_archive = settings.getString('local_archive').strip()
+    if local_archive == f'/storage/{LEGACY_RUNTIME_ARCHIVE}' and not os.path.isfile(local_archive):
+        settings.setString('local_archive', f'/storage/{ELECTRON_RUNTIME_ARCHIVE}')
+
+
+def derive_app_asar_url(release_url: str) -> str:
+    if not release_url or '/' not in release_url:
+        return ''
+    return f"{release_url.rsplit('/', 1)[0]}/app.asar"
+
+
+def download_file(url: str, dest_path: str, progress: xbmcgui.DialogProgress, label: str, max_pct: int = 75) -> bool:
+    progress.update(5, f'Downloading {label} from GitHub...\n{url}')
+    req = urllib.request.Request(
+        url,
+        headers={'User-Agent': 'LibreELEC-VacuumTubeMod/1.3'},
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp, open(dest_path, 'wb') as out:
+        total = int(resp.headers.get('Content-Length') or 0)
+        downloaded = 0
+        while True:
+            if progress.iscanceled():
+                return False
+            chunk = resp.read(262144)
+            if not chunk:
+                break
+            out.write(chunk)
+            downloaded += len(chunk)
+            if total > 0:
+                pct = min(max_pct, int((downloaded / total) * max_pct))
+                mb_done = downloaded / (1024 * 1024)
+                mb_tot = total / (1024 * 1024)
+                progress.update(
+                    pct,
+                    f'Downloading {label} ({mb_done:.1f} / {mb_tot:.1f} MB)...',
+                )
+    return True
 
 
 def run_flatpak(args: list[str], dbus: bool = False) -> subprocess.CompletedProcess:
@@ -56,8 +123,8 @@ def install_runtime() -> bool:
         p
         for p in (
             local_path,
-            '/storage/vacuumtube-mod-runtime-x86_64.tar.gz',
-            '/tmp/vacuumtube-mod-runtime-x86_64.tar.gz',
+            f'/storage/{ELECTRON_RUNTIME_ARCHIVE}',
+            f'/tmp/{ELECTRON_RUNTIME_ARCHIVE}',
         )
         if p and os.path.isfile(p)
     ]
@@ -75,30 +142,8 @@ def install_runtime() -> bool:
             os.close(fd)
             archive_path = temp_archive
 
-            progress.update(5, f'Downloading runtime from GitHub...\n{release_url}')
-            req = urllib.request.Request(
-                release_url,
-                headers={'User-Agent': 'LibreELEC-VacuumTubeMod/1.0'},
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp, open(archive_path, 'wb') as out:
-                total = int(resp.headers.get('Content-Length') or 0)
-                downloaded = 0
-                while True:
-                    if progress.iscanceled():
-                        return False
-                    chunk = resp.read(262144)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    downloaded += len(chunk)
-                    if total > 0:
-                        pct = min(75, int((downloaded / total) * 75))
-                        mb_done = downloaded / (1024 * 1024)
-                        mb_tot = total / (1024 * 1024)
-                        progress.update(
-                            pct,
-                            f'Downloading runtime ({mb_done:.1f} / {mb_tot:.1f} MB)...',
-                        )
+            if not download_file(release_url, archive_path, progress, 'Electron runtime', max_pct=75):
+                return False
 
         progress.update(80, 'Extracting runtime archive...')
         staging_dir = tempfile.mkdtemp(prefix='runtime-stage-', dir=DATA_DIR)
@@ -118,6 +163,8 @@ def install_runtime() -> bool:
             if os.path.isfile(staged_ffmpeg):
                 os.chmod(staged_ffmpeg, 0o755)
 
+            write_version_file(os.path.join(staging_dir, '.runtime_version'), RUNTIME_VERSION)
+
             if os.path.isdir(RUNTIME_DIR):
                 shutil.rmtree(RUNTIME_DIR)
             os.replace(staging_dir, RUNTIME_DIR)
@@ -125,7 +172,6 @@ def install_runtime() -> bool:
             if os.path.isdir(staging_dir):
                 shutil.rmtree(staging_dir, ignore_errors=True)
 
-        settings.setBool('force_reinstall', False)
         progress.update(100, 'Runtime installed.')
         return True
     except Exception as exc:
@@ -136,6 +182,62 @@ def install_runtime() -> bool:
         progress.close()
         if temp_archive and os.path.isfile(temp_archive):
             os.remove(temp_archive)
+
+
+def install_app_asar() -> bool:
+    os.makedirs(RESOURCES_DIR, exist_ok=True)
+    settings = ADDON.getSettings()
+    local_archive = settings.getString('local_archive').strip()
+    release_url = settings.getString('release_url').strip()
+    asar_url = derive_app_asar_url(release_url)
+
+    local_dir_asar = os.path.join(os.path.dirname(local_archive), 'app.asar') if local_archive else ''
+    candidates = [
+        p
+        for p in (
+            local_dir_asar,
+            '/storage/app.asar',
+            '/tmp/app.asar',
+        )
+        if p and os.path.isfile(p)
+    ]
+    local_asar = candidates[0] if candidates else None
+    temp_asar = None
+
+    progress = xbmcgui.DialogProgress()
+    progress.create(ADDON_NAME, 'Updating VacuumTube app bundle (app.asar)...')
+    try:
+        fd, temp_asar = tempfile.mkstemp(prefix='app-', suffix='.asar.tmp', dir=RESOURCES_DIR)
+        os.close(fd)
+
+        if local_asar is not None:
+            progress.update(50, f'Copying local app.asar...\n{local_asar}')
+            shutil.copyfile(local_asar, temp_asar)
+        else:
+            if not asar_url:
+                notify_error('App bundle URL could not be derived and no local app.asar found.')
+                return False
+            if not download_file(asar_url, temp_asar, progress, 'app.asar', max_pct=90):
+                return False
+
+        if os.path.getsize(temp_asar) < 65536:
+            notify_error('Invalid app.asar: downloaded file is unexpectedly small.')
+            return False
+
+        os.chmod(temp_asar, 0o644)
+        os.replace(temp_asar, APP_ASAR_PATH)
+        temp_asar = None
+        write_version_file(APP_VERSION_FILE, APP_ASAR_VERSION)
+        progress.update(100, 'App bundle updated.')
+        return True
+    except Exception as exc:
+        log(f'App bundle update failed: {exc}', xbmc.LOGERROR)
+        notify_error(f'App bundle update failed: {exc}')
+        return False
+    finally:
+        progress.close()
+        if temp_asar and os.path.isfile(temp_asar):
+            os.remove(temp_asar)
 
 
 def detect_freedesktop_branch() -> str | None:
@@ -236,10 +338,27 @@ def ensure_flatpak_app() -> bool:
 
 def main() -> None:
     os.makedirs(USER_DATA_DIR, exist_ok=True)
-    force = ADDON.getSettings().getBool('force_reinstall')
-    if force or not os.path.isfile(BINARY_PATH):
+    settings = ADDON.getSettings()
+    migrate_legacy_settings(settings)
+    force = settings.getBool('force_reinstall')
+
+    # Migrate pre-1.3.0 installs (which already have the Electron 44.5.1 runtime)
+    # without forcing a ~115 MB re-download.
+    if not force and os.path.isfile(BINARY_PATH) and not os.path.isfile(RUNTIME_VERSION_FILE):
+        write_version_file(RUNTIME_VERSION_FILE, RUNTIME_VERSION)
+
+    runtime_outdated = read_version_file(RUNTIME_VERSION_FILE) != RUNTIME_VERSION
+    if force or not os.path.isfile(BINARY_PATH) or runtime_outdated:
         if not install_runtime():
             return
+
+    app_outdated = read_version_file(APP_VERSION_FILE) != APP_ASAR_VERSION
+    if force or not os.path.isfile(APP_ASAR_PATH) or app_outdated:
+        if not install_app_asar():
+            return
+
+    if force:
+        settings.setBool('force_reinstall', False)
     if not ensure_flatpak_app():
         return
 

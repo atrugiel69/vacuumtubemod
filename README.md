@@ -3,7 +3,8 @@
 Standalone Kodi add-ons and runtime patches for running [Vacuum Tube](https://github.com/shy1132/VacuumTube) on **LibreELEC 13 (`Generic.x86_64`)** with:
 
 - **Per-video Dynamic SDR <-> HDR10 switching** via a self-contained **Hyprland 0.57.2** Wayland compositor add-on (`tools.hyprland`) and real-time stream detection (`hdr_state` + `hdr-watcher.py`), keeping menus and SDR videos in SDR while switching the display to HDR10 only during PQ/HLG HDR playback, and honoring Kodi's `videoscreen.maxbpc` setting.
-- **Automatic Display Refresh Rate Matching** (`23.976`–`120 Hz` with NTSC fractional pairing, configurable pre-playback hold delay, and YouTube Shorts skip option) parsed directly from stream container headers and player metadata. 1.2.1 release brings added logic to minimize refresh rate switching, leveraging clean multiples (i.e., 120Hz working fine for 60fps, 30fps, and 24fps content) and avoid switching back when already outputting a smooth refresh rate (50Hz and above).
+- **Automatic Display Refresh Rate Matching** (`23.976`–`120 Hz` with NTSC fractional pairing, configurable pre-playback hold delay, YouTube Shorts skip option, and an optional **Ignore Fractional Refresh Rates** toggle to restrict switching to integer rates) parsed directly from stream container headers and player metadata. Uses minimal covering sets (e.g., `120 Hz` covers `60`/`30`/`24 fps`) and lazy return hysteresis to avoid redundant mode switches.
+- **Custom JS Userscripts**: Drop `.js` files into `userData/userscripts/` to run custom scripts synchronously before YouTube TV loads (`document-start`), with master and per-script toggles under **Settings -> Advanced -> Custom JS**.
 - **5.1 Surround Sound (Dolby Digital Plus / E-AC-3 & AC-3)** via a custom **Electron 44.5.1** (`libffmpeg.so`) runtime and a 6-channel PulseAudio ALSA sink.
 - **Zero-conflict isolation**: Does not modify LibreELEC's `tools.externalhelper` add-on or Flathub's official `rocks.shy.VacuumTube` installation.
 
@@ -15,14 +16,16 @@ Standalone Kodi add-ons and runtime patches for running [Vacuum Tube](https://gi
    - Install **Flatpak** (`tools.flatpak`) and **External programs helper** (`tools.externalhelper`) from the official LibreELEC Add-on repository.
 2. **Download the two add-on `.zip` files** from the [latest Release](https://github.com/atrugiel69/vacuumtubemod/releases/latest):
    - `tools.hyprland-1.1.1.zip`
-   - `flatpak.vacuumtubemod-1.2.0.zip`
+   - `flatpak.vacuumtubemod-1.3.0.zip`
 3. **Install both `.zip` files in Kodi**:
-   - Go to **Add-ons -> Install from zip file** and install `tools.hyprland-1.1.1.zip` first, then `flatpak.vacuumtubemod-1.2.0.zip`.
-4. **First Launch**:
+   - Go to **Add-ons -> Install from zip file** and install `tools.hyprland-1.1.1.zip` first, then `flatpak.vacuumtubemod-1.3.0.zip`.
+4. **First Launch & Upgrades**:
    - Open **VacuumTube Mod** from Kodi Program Add-ons.
-   - On first run, it prompts to install `org.freedesktop.Platform` (if not already present) and automatically downloads `vacuumtube-mod-runtime-x86_64.tar.gz` from the latest GitHub Release into `/storage/.kodi/userdata/addon_data/flatpak.vacuumtubemod/runtime/` (or extracts `/storage/vacuumtube-mod-runtime-x86_64.tar.gz` if placed there manually).
-5. **Configure Display Options**:
-   - Inside VacuumTube's settings overlay, turn **Wayland HDR** ON and adjust **Match display refresh rate**, **Refresh rate switch delay**, and **Skip refresh rate switch for Shorts** as desired.
+   - On first run, it prompts to install `org.freedesktop.Platform` (if not already present) and automatically downloads the Electron runtime (`vacuumtube-mod-electron-x86_64.tar.gz`) and the latest app bundle (`app.asar`) from GitHub into `/storage/.kodi/userdata/addon_data/flatpak.vacuumtubemod/runtime/` (local `/storage/vacuumtube-mod-electron-x86_64.tar.gz` and `/storage/app.asar` files are used automatically if present).
+   - On subsequent app-only upgrades (such as `v1.2.1` -> `v1.3.0`), only the ~4.8 MB `app.asar` is downloaded—the Electron runtime is preserved.
+5. **Configure Display & Userscript Options**:
+   - Inside VacuumTube's settings overlay (`Ctrl+O`), turn **Wayland HDR** ON and adjust **Adjust Display Refresh Rate**, **Refresh Rate Switch Delay**, **Skip for Shorts**, and **Ignore Fractional Refresh Rates** as desired.
+   - To enable custom scripts, open **Advanced -> Custom JS**, place `.js` files in `/storage/.kodi/userdata/addon_data/flatpak.vacuumtubemod/userData/userscripts/`, enable **Userscripts**, and click **Reload to apply changes**.
 
 ## Building from Source
 
@@ -39,9 +42,9 @@ Generated `.zip` packages appear under `LibreELEC.tv/target/addons/*/Generic/x86
    - Set up an Electron `v44.5.1` Linux `x64` build tree.
    - Apply `vacuumtube/patches/chromium-eac3.patch` in `src/` and `vacuumtube/patches/ffmpeg-eac3.patch` in `src/third_party/ffmpeg/`.
    - Copy `vacuumtube/build/args.gn` to `src/out/Release/args.gn` and build `ninja -C out/Release electron`.
-2. **VacuumTube JS (`app.asar` with Dynamic HDR & Refresh Rate Matching)**:
-   - Clone `https://github.com/shy1132/VacuumTube.git` (`v2.1.0`), apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch` and `vacuumtube/patches/vacuumtube-refresh-rate.patch` via `git am`, and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
-   - Replace `dist/linux-unpacked/vacuumtube` and `dist/linux-unpacked/libffmpeg.so` with your custom Electron `v44.5.1` binaries and archive `dist/linux-unpacked/` into `vacuumtube-mod-runtime-x86_64.tar.gz`.
+2. **VacuumTube JS (`app.asar` with Dynamic HDR, Refresh Rate Matching & Userscripts)**:
+   - Clone `https://github.com/shy1132/VacuumTube.git`, apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch`, `vacuumtube/patches/vacuumtube-refresh-rate.patch`, `vacuumtube/patches/vacuumtube-ignore-fractional-rr.patch`, and `vacuumtube/patches/vacuumtube-userscripts-loader.patch`, and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
+   - Publish `dist/linux-unpacked/resources/app.asar` as a standalone release asset; replace `dist/linux-unpacked/vacuumtube` and `dist/linux-unpacked/libffmpeg.so` with your custom Electron `v44.5.1` binaries, remove `dist/linux-unpacked/resources/app.asar`, and archive `dist/linux-unpacked/` into `vacuumtube-mod-electron-x86_64.tar.gz`.
 
 ## Credits & License
 

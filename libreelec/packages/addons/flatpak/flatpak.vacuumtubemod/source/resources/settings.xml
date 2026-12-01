@@ -5,12 +5,12 @@
       <group id="runtime" label="30001">
         <setting id="release_url" type="string" label="30002" help="">
           <level>0</level>
-          <default>https://github.com/atrugiel69/vacuumtubemod/releases/latest/download/vacuumtube-mod-runtime-x86_64.tar.gz</default>
+          <default>https://github.com/atrugiel69/vacuumtubemod/releases/latest/download/vacuumtube-mod-electron-x86_64.tar.gz</default>
           <control type="edit" format="string"/>
         </setting>
         <setting id="local_archive" type="path" label="30003" help="">
           <level>0</level>
-          <default>/storage/vacuumtube-mod-runtime-x86_64.tar.gz</default>
+          <default>/storage/vacuumtube-mod-electron-x86_64.tar.gz</default>
           <constraints>
             <writable>false</writable>
           </constraints>

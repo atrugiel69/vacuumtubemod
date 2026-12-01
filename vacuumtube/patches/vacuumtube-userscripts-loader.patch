@@ -1,0 +1,242 @@
+diff --git a/locale/en.json b/locale/en.json
+--- a/locale/en.json
++++ b/locale/en.json
+@@ -53,6 +53,7 @@
+             "input": "Input",
+             "devices": "Devices",
+             "performance": "Performance",
++            "userscripts": "Custom JS",
+             "experimental": "Experimental"
+         },
+         "adblock": {
+@@ -241,6 +242,16 @@
+             "enable": "Enable Userstyles",
+             "failed_to_load": "Failed to load userstyles",
+             "manage_link": "Manage userstyles"
++        },
++        "userscripts": {
++            "title": "Custom JS (Userscripts)",
++            "description": "Place .js files in the userscripts folder to run custom scripts before YouTube TV loads. Reload after changing",
++            "warn_empty": "No userscripts found",
++            "open_folder": "Open Userscripts folder",
++            "reload": "Reload to apply changes",
++            "enable": "Enable Userscripts",
++            "failed_to_load": "Failed to load userscripts",
++            "manage_link": "Manage userscripts"
+         },
+         "touch_overlay": {
+             "title": "Touch Overlay",
+diff --git a/src/config.js b/src/config.js
+--- a/src/config.js
++++ b/src/config.js
+@@ -56,6 +56,8 @@
+     default_guest_mode: false, //automatically enter guest mode on launch
+     userstyles: false, //whether or not to enable custom CSS injection
+     disabled_userstyles: [], //array of filenames that are disabled
++    userscripts: false, //whether or not to enable custom JS userscripts
++    disabled_userscripts: [], //array of userscript filenames that are disabled
+     touch_overlay: true, //whether or not to enable the touch overlay interface when touch is detected
+     controller_support: true, //whether or not to enable game controller support
+     device_discoverability: true, //whether or not to enable DIAL support
+diff --git a/src/index.js b/src/index.js
+--- a/src/index.js
++++ b/src/index.js
+@@ -39,6 +39,7 @@
+ const permissions = require('./permissions.js')
+ const updater = require('./updater.js')
+ const userstyles = require('./userstyles.js')
++const userscripts = require('./userscripts.js')
+ const ua = require('./ua.js')
+ 
+ //code
+@@ -335,6 +336,7 @@
+     })
+ 
+     userstyles.setup({ userData, getWindow: () => win })
++    userscripts.setup({ userData })
+ 
+     await createWindow()
+ 
+diff --git a/src/preload/modules/settings/pages/index.js b/src/preload/modules/settings/pages/index.js
+--- a/src/preload/modules/settings/pages/index.js
++++ b/src/preload/modules/settings/pages/index.js
+@@ -14,6 +14,7 @@
+     require('./h264ify'),
+     require('./guide-tabs'),
+     require('./userstyles'),
++    require('./userscripts'),
+     require('./features'),
+     require('./mac-permissions')
+ ]
+diff --git a/src/preload/modules/settings/schema.js b/src/preload/modules/settings/schema.js
+--- a/src/preload/modules/settings/schema.js
++++ b/src/preload/modules/settings/schema.js
+@@ -162,6 +162,12 @@
+                 ]
+             },
+             {
++                id: 'userscripts',
++                rows: [
++                    { type: 'toggle', key: 'userscripts', page: 'userscripts', title: locale.userscripts.enable, description: locale.userscripts.description }
++                ]
++            },
++            {
+                 id: 'experimental',
+                 rows: [
+                     { type: 'notice', tone: 'warning', title: locale.features.notice_title, text: locale.features.notice_description },
+diff --git a/src/userscripts.js b/src/userscripts.js
+new file mode 100644
+--- /dev/null
++++ b/src/userscripts.js
+@@ -0,0 +1,59 @@
++const electron = require('electron')
++const path = require('path')
++const fs = require('fs')
++
++let userscriptsDir = null;
++
++function isYouTubeTvSender(event) {
++    const url = event.senderFrame?.url || event.sender?.getURL?.() || ''
++    return /^https:\/\/www\.youtube\.com\/tv(?:[?#]|$)/.test(url);
++}
++
++function getUserscripts() {
++    const scripts = []
++
++    if (!userscriptsDir || !fs.existsSync(userscriptsDir)) {
++        return scripts;
++    }
++
++    const files = fs.readdirSync(userscriptsDir)
++        .filter((file) => !file.startsWith('.') && file.endsWith('.js'))
++        .sort((a, b) => a.localeCompare(b))
++
++    for (const file of files) {
++        const filePath = path.join(userscriptsDir, file)
++        try {
++            if (!fs.statSync(filePath).isFile()) continue;
++            const code = fs.readFileSync(filePath, 'utf-8')
++            scripts.push({ filename: file, filePath, code })
++        } catch (err) {
++            console.error(`Failed to read userscript ${file}:`, err)
++        }
++    }
++
++    return scripts;
++}
++
++function setup(options = {}) {
++    userscriptsDir = path.join(options.userData, 'userscripts')
++
++    if (!fs.existsSync(userscriptsDir)) {
++        fs.mkdirSync(userscriptsDir, { recursive: true })
++    }
++
++    electron.ipcMain.on('get-userscripts-sync', (event) => {
++        event.returnValue = isYouTubeTvSender(event) ? getUserscripts() : []
++    })
++
++    electron.ipcMain.handle('get-userscripts', (event) => {
++        return isYouTubeTvSender(event) ? getUserscripts().map(({ filename }) => ({ filename })) : []
++    })
++
++    electron.ipcMain.handle('open-userscripts-folder', () => {
++        electron.shell.openPath(userscriptsDir)
++    })
++}
++
++module.exports = {
++    setup
++}
+diff --git a/src/preload/modules/userscripts.js b/src/preload/modules/userscripts.js
+new file mode 100644
+--- /dev/null
++++ b/src/preload/modules/userscripts.js
+@@ -0,0 +1,40 @@
++//custom JavaScript userscripts (loaded synchronously at document-start)
++
++const vm = require('vm')
++const { ipcRenderer } = require('electron')
++const configManager = require('../config')
++
++module.exports = () => {
++    const config = configManager.get()
++    if (!config.userscripts) {
++        console.log('[Userscripts] Disabled in config')
++        return;
++    }
++
++    const disabled = new Set(config.disabled_userscripts || [])
++    let scripts = []
++    try {
++        scripts = ipcRenderer.sendSync('get-userscripts-sync') || []
++    } catch (err) {
++        console.error('[Userscripts] Failed to fetch userscripts:', err)
++        return;
++    }
++
++    let loaded = 0;
++    for (const { filename, filePath, code } of scripts) {
++        if (disabled.has(filename)) {
++            console.log(`[Userscripts] Skipping disabled: ${filename}`)
++            continue;
++        }
++
++        try {
++            vm.runInThisContext(code, { filename: filePath || filename })
++            loaded++;
++            console.log(`[Userscripts] Executed: ${filename}`)
++        } catch (err) {
++            console.error(`[Userscripts] Failed to execute ${filename}:`, err)
++        }
++    }
++
++    console.log(`[Userscripts] Executed ${loaded} of ${scripts.length} scripts`)
++}
+diff --git a/src/preload/modules/settings/pages/userscripts.js b/src/preload/modules/settings/pages/userscripts.js
+new file mode 100644
+--- /dev/null
++++ b/src/preload/modules/settings/pages/userscripts.js
+@@ -0,0 +1,42 @@
++const { ipcRenderer } = require('electron')
++const configManager = require('../../../config')
++
++async function getScripts() {
++    try {
++        return await ipcRenderer.invoke('get-userscripts');
++    } catch (err) {
++        console.error('[Settings Overlay] Failed to load userscripts:', err)
++        return null;
++    }
++}
++
++module.exports = {
++    id: 'userscripts',
++
++    title: (locale) => locale.userscripts.manage_link,
++    description: (locale) => locale.userscripts.description,
++
++    rows: async (config, locale) => {
++        const scripts = await getScripts()
++
++        return [
++            scripts === null && { type: 'notice', tone: 'warning', text: locale.userscripts.failed_to_load },
++            scripts?.length === 0 && { type: 'notice', text: locale.userscripts.warn_empty },
++
++            ...(scripts || []).map(({ filename }) => ({
++                type: 'toggle',
++                id: `userscript-${filename}`,
++                title: filename,
++                dependsOn: 'userscripts',
++                get: (config) => !(config.disabled_userscripts || []).includes(filename),
++                set: (on, config) => {
++                    const disabled = (config.disabled_userscripts || []).filter((f) => f !== filename)
++                    configManager.set({ disabled_userscripts: on ? disabled : [ ...disabled, filename ] })
++                }
++            })),
++
++            { type: 'button', title: locale.userscripts.reload, run: () => ipcRenderer.invoke('reload') },
++            { type: 'button', title: locale.userscripts.open_folder, run: () => ipcRenderer.invoke('open-userscripts-folder') }
++        ];
++    }
++}
