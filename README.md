@@ -10,6 +10,7 @@ Standalone Kodi add-ons and runtime patches for running [Vacuum Tube](https://gi
   - Full YouTube WEB auto-translation language list (156 languages) and a compact scrollbar in the native caption menus.
   - Arial Bold, centred and outlined captions, a caption offset, remembered auto-translate language and remembered captions on/off.
   - Quality (HD) and Stats for nerds buttons in the player bar, Stats panel size/opacity/width/corner, a movable player bar (captions follow it) and remote keys for Stats for nerds and screenshots (saved to `/storage/screenshots`).
+  - Original Kodi UI sounds (cursor, click, back) in menus, silent during video playback (*Controls & Devices -> Kodi UI Sounds*). The add-on copies the sound pack that is active in Kodi (Settings -> Interface -> Sound -> UI sounds) to the app at every start; if none is usable, the original Kodi WAV files are fetched once and cached.
   - *General -> Behavior*: choose the startup menu and the settings window size; *Appearance*: sidebar customisation; *Advanced -> Performance*: optional 45 s feed cache and faster sidebar navigation.
   - Hungarian translation plus English strings for every new option.
 - **Zero-conflict isolation**: Does not modify LibreELEC's `tools.externalhelper` add-on or Flathub's official `rocks.shy.VacuumTube` installation.
@@ -49,7 +50,7 @@ Generated `.zip` packages appear under `LibreELEC.tv/target/addons/*/Generic/x86
    - Apply `vacuumtube/patches/chromium-eac3.patch` in `src/` and `vacuumtube/patches/ffmpeg-eac3.patch` in `src/third_party/ffmpeg/`.
    - Copy `vacuumtube/build/args.gn` to `src/out/Release/args.gn` and build `ninja -C out/Release electron`.
 2. **VacuumTube JS (`app.asar` with Dynamic HDR, Refresh Rate Matching & Userscripts)**:
-   - Clone `https://github.com/shy1132/VacuumTube.git`, apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch`, `vacuumtube/patches/vacuumtube-refresh-rate.patch`, `vacuumtube/patches/vacuumtube-ignore-fractional-rr.patch`, `vacuumtube/patches/vacuumtube-userscripts-loader.patch`, `vacuumtube/patches/vacuumtube-dynamic-audio-channels.patch` and `vacuumtube/patches/vacuumtube-mod-features.patch` (in this order), and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
+   - Clone `https://github.com/shy1132/VacuumTube.git`, apply `vacuumtube/patches/vacuumtube-dynamic-hdr.patch`, `vacuumtube/patches/vacuumtube-refresh-rate.patch`, `vacuumtube/patches/vacuumtube-ignore-fractional-rr.patch`, `vacuumtube/patches/vacuumtube-userscripts-loader.patch`, `vacuumtube/patches/vacuumtube-dynamic-audio-channels.patch`, `vacuumtube/patches/vacuumtube-mod-features.patch` and `vacuumtube/patches/vacuumtube-kodi-ui-sounds.patch` (in this order), and run `npm install && npx electron-builder --linux --dir -c.electronVersion=44.5.1`.
    - Publish `dist/linux-unpacked/resources/app.asar` as a standalone release asset; replace `dist/linux-unpacked/vacuumtube` and `dist/linux-unpacked/libffmpeg.so` with your custom Electron `v44.5.1` binaries, remove `dist/linux-unpacked/resources/app.asar`, and archive `dist/linux-unpacked/` into `vacuumtube-mod-electron-x86_64.tar.gz`.
 
 ## Credits & License
