@@ -1,0 +1,253 @@
+diff --git a/src/index.js b/src/index.js
+--- a/src/index.js
++++ b/src/index.js
+@@ -247,14 +247,15 @@
+         try {
+             const cm = state.hdr ? 'hdr' : 'srgb';
+             const adjustFps = state.adjustFps !== undefined ? !!state.adjustFps : !!config.wayland_refresh_rate;
+-            let payload = cm;
++            const ch = Number(state.audioChannels) === 6 ? 6 : 2;
++            let fpsToken = 'fixed';
+             if (adjustFps) {
+                 const fps = Number(state.fps);
+-                const fpsToken = Number.isFinite(fps) && fps >= 10 && fps <= 240
++                fpsToken = Number.isFinite(fps) && fps >= 10 && fps <= 240
+                     ? String(Number(fps.toFixed(3)))
+                     : 'auto';
+-                payload = `${cm} ${fpsToken}`;
+             }
++            const payload = `${cm} ${fpsToken} ${ch}`;
+             const tmpPath = hdrStatePath + '.tmp'
+             fs.writeFileSync(tmpPath, `${payload}\n`)
+             fs.renameSync(tmpPath, hdrStatePath)
+@@ -262,18 +263,18 @@
+             console.error('Failed to write hdr_state', err)
+         }
+     }
+-    writeDisplayState({ hdr: false, fps: null, adjustFps: !!config.wayland_refresh_rate })
++    writeDisplayState({ hdr: false, fps: null, adjustFps: !!config.wayland_refresh_rate, audioChannels: 2 })
+ 
+     electron.ipcMain.on('hdr-state', (event, payload) => {
+         if (payload && typeof payload === 'object') {
+             writeDisplayState(payload)
+         } else {
+-            writeDisplayState({ hdr: !!payload, fps: null, adjustFps: false })
++            writeDisplayState({ hdr: !!payload, fps: null, adjustFps: false, audioChannels: 2 })
+         }
+     })
+ 
+     electron.app.on('before-quit', () => {
+-        writeDisplayState({ hdr: false, fps: null, adjustFps: !!config.wayland_refresh_rate })
++        writeDisplayState({ hdr: false, fps: null, adjustFps: !!config.wayland_refresh_rate, audioChannels: 2 })
+     })
+ 
+     electron.ipcMain.on('get-config', (event) => {
+diff --git a/src/preload/modules/hdr-state.js b/src/preload/modules/hdr-state.js
+--- a/src/preload/modules/hdr-state.js
++++ b/src/preload/modules/hdr-state.js
+@@ -11,6 +11,7 @@
+     119.88: 120
+ }
+ const itagFpsMap = new Map()
++const itagAudioChannelsMap = new Map()
+ const knownShortIds = new Set()
+ let pendingShortId = null
+ 
+@@ -30,6 +31,15 @@
+ 
+     if (bestDiff <= 0.12) return best;
+     return Number(val.toFixed(3));
++}
++
++function detectFormatAudioChannels(f) {
++    const ch = Number(f?.audioChannels)
++    if (Number.isFinite(ch) && ch > 2) return 6;
++    const mime = String(f?.mimeType || '')
++    if (/codecs="[^"]*\b(?:ec-3|ac-3|dtsc|dtse|dtsl)\b/i.test(mime)) return 6;
++    if (mime.toLowerCase().startsWith('audio/') || Number.isFinite(ch)) return 2;
++    return null;
+ }
+ 
+ function recordAdaptiveFormats(json) {
+@@ -44,6 +54,11 @@
+             if (itag > 0 && fps !== null) {
+                 itagFpsMap.set(`${vid}:${itag}`, fps)
+             }
++            const audioCh = detectFormatAudioChannels(f)
++            if (itag > 0 && audioCh !== null) {
++                itagAudioChannelsMap.set(`${vid}:${itag}`, audioCh)
++                itagAudioChannelsMap.set(`:${itag}`, audioCh)
++            }
+         }
+     }
+ }
+@@ -61,6 +76,10 @@
+         if (isHdrCodec(codec.trim())) return true;
+     }
+     return false;
++}
++
++function isSurroundAudioMimeType(type) {
++    return /codecs="[^"]*\b(?:ec-3|ac-3|dtsc|dtse|dtsl)\b/i.test(String(type || ''));
+ }
+ 
+ function isShortsPlayback() {
+@@ -281,6 +300,33 @@
+     return null;
+ }
+ 
++function getMetadataAudioChannels(player, videoId) {
++    try {
++        const stats = player?.getVideoStats?.()
++        const afmt = Number(stats?.afmt)
++        const resp = player?.getPlayerResponse?.()
++        const respVid = resp?.videoDetails?.videoId || videoId || '';
++        if (afmt > 0) {
++            if (respVid && itagAudioChannelsMap.has(`${respVid}:${afmt}`)) {
++                return itagAudioChannelsMap.get(`${respVid}:${afmt}`);
++            }
++            if (videoId && itagAudioChannelsMap.has(`${videoId}:${afmt}`)) {
++                return itagAudioChannelsMap.get(`${videoId}:${afmt}`);
++            }
++            const formats = resp?.streamingData?.adaptiveFormats;
++            if (Array.isArray(formats)) {
++                const match = formats.find((f) => Number(f.itag) === afmt)
++                const ch = match ? detectFormatAudioChannels(match) : null;
++                if (ch !== null) return ch;
++            }
++            if (itagAudioChannelsMap.has(`:${afmt}`)) {
++                return itagAudioChannelsMap.get(`:${afmt}`);
++            }
++        }
++    } catch {}
++    return null;
++}
++
+ function isAdPlaying(player) {
+     if (!player) return false;
+     try {
+@@ -308,6 +354,7 @@
+     })
+ 
+     let streamIsHdr = false;
++    let streamAudioChannels = null;
+     let containerFps = null;
+     let lastPayloadKey = null;
+ 
+@@ -369,15 +416,16 @@
+         }
+     }, true)
+ 
+-    function report(hdr, fps) {
++    function report(hdr, fps, audioChannels = 2) {
+         const cfg = configManager.get()
+         const adjustFps = !!cfg.wayland_refresh_rate;
+         const normalizedFps = adjustFps ? (fps ?? null) : null;
+-        const key = `${hdr ? 'hdr' : 'srgb'}|${adjustFps ? 1 : 0}|${normalizedFps ?? 'auto'}`;
++        const ch = audioChannels === 6 ? 6 : 2;
++        const key = `${hdr ? 'hdr' : 'srgb'}|${adjustFps ? 1 : 0}|${normalizedFps ?? 'auto'}|${ch}`;
+ 
+         if (key === lastPayloadKey) return;
+         lastPayloadKey = key;
+-        ipcRenderer.send('hdr-state', { hdr: !!hdr, fps: normalizedFps, adjustFps })
++        ipcRenderer.send('hdr-state', { hdr: !!hdr, fps: normalizedFps, adjustFps, audioChannels: ch })
+     }
+ 
+     function evaluate() {
+@@ -391,10 +439,11 @@
+         if (!videoId) {
+             clearHold(false)
+             streamIsHdr = false;
++            streamAudioChannels = null;
+             containerFps = null;
+             appliedVideoId = null;
+             appliedFpsForSession = null;
+-            report(false, null)
++            report(false, null, 2)
+             return;
+         }
+ 
+@@ -403,12 +452,12 @@
+ 
+         if (!video || !video.currentSrc || video.ended) {
+             clearHold(false)
+-            report(false, null)
++            report(false, null, 2)
+             return;
+         }
+ 
+         if (isAdPlaying(player)) {
+-            report(false, null)
++            report(false, null, 2)
+             return;
+         }
+ 
+@@ -420,6 +469,7 @@
+             }
+         }
+ 
++        const effectiveAudioChannels = getMetadataAudioChannels(player, videoId) ?? streamAudioChannels ?? 2;
+         const rawFps = containerFps ?? getMetadataFps(player, videoId);
+         const effectiveFps = (rawFps !== null && cfg.wayland_refresh_rate_ignore_fractional)
+             ? (FRACTIONAL_TO_INTEGER[rawFps] ?? rawFps)
+@@ -446,10 +496,11 @@
+                 appliedFpsForSession = null;
+                 appliedVideoId = null;
+                 if (restoreDesktop) {
+-                    const key = `${streamIsHdr ? 'hdr' : 'srgb'}|1|auto`;
++                    const ch = effectiveAudioChannels === 6 ? 6 : 2;
++                    const key = `${streamIsHdr ? 'hdr' : 'srgb'}|1|auto|${ch}`;
+                     if (key !== lastPayloadKey) {
+                         lastPayloadKey = key;
+-                        ipcRenderer.send('hdr-state', { hdr: !!streamIsHdr, fps: null, adjustFps: true })
++                        ipcRenderer.send('hdr-state', { hdr: !!streamIsHdr, fps: null, adjustFps: true, audioChannels: ch })
+                     }
+                     return;
+                 }
+@@ -459,7 +510,7 @@
+             }
+         }
+ 
+-        report(streamIsHdr, adjustFps ? effectiveFps : null)
++        report(streamIsHdr, adjustFps ? effectiveFps : null, effectiveAudioChannels)
+     }
+ 
+     function hookSourceBuffer() {
+@@ -500,6 +551,10 @@
+                     streamIsHdr = isHdrMimeType(type)
+                     containerFps = null;
+                     queueMicrotask(evaluate)
++                } else if (mime.startsWith('audio/')) {
++                    this._vtIsVideo = false;
++                    streamAudioChannels = isSurroundAudioMimeType(type) ? 6 : 2;
++                    queueMicrotask(evaluate)
+                 }
+                 return origChangeType.call(this, type);
+             }
+@@ -520,6 +575,10 @@
+                 streamIsHdr = isHdrMimeType(type)
+                 containerFps = null;
+                 queueMicrotask(evaluate)
++            } else if (mime.startsWith('audio/')) {
++                sb._vtIsVideo = false;
++                streamAudioChannels = isSurroundAudioMimeType(type) ? 6 : 2;
++                queueMicrotask(evaluate)
+             }
+             return sb;
+         }
+@@ -537,6 +596,7 @@
+     window.addEventListener('emptied', () => {
+         clearHold(false)
+         streamIsHdr = false;
++        streamAudioChannels = null;
+         containerFps = null;
+         evaluate()
+     }, true)
+@@ -554,5 +614,5 @@
+     })
+ 
+     setInterval(evaluate, 500)
+-    report(false, null)
+-}
++    report(false, null, 2)
++}

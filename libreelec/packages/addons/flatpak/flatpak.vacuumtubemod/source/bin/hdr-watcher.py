@@ -7,6 +7,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import time
 
 STATE = os.environ.get(
@@ -68,19 +69,86 @@ def format_rr(val: float) -> str:
     return f'{val:.2f}'.rstrip('0').rstrip('.')
 
 
-def parse_state() -> tuple[str, str | None]:
-    """Return (cm, fps_token) where fps_token is None (fixed), 'auto', or a numeric string."""
+def parse_state() -> tuple[str, str | None, int]:
+    """Return (cm, fps_token, audio_channels) where fps_token is None (fixed), 'auto', or numeric."""
     try:
         with open(STATE) as f:
             raw = f.read().strip()
         if not raw:
-            return 'srgb', None
+            return 'srgb', None, 2
         parts = raw.split()
         cm = 'hdr' if parts[0] == 'hdr' else 'srgb'
-        fps_token = parts[1] if len(parts) > 1 else None
-        return cm, fps_token
+        raw_fps = parts[1] if len(parts) > 1 else None
+        fps_token = None if raw_fps in (None, 'fixed') else raw_fps
+        audio_channels = 6 if (len(parts) > 2 and parts[2] == '6') else 2
+        return cm, fps_token, audio_channels
     except OSError:
-        return 'srgb', None
+        return 'srgb', None, 2
+
+
+def apply_audio_channels(target_channels: int, last_channels: int | None) -> int | None:
+    if target_channels == last_channels:
+        return last_channels
+
+    kodi_dev = os.environ.get('KODI_AUDIO_DEVICE', '')
+    if not kodi_dev.startswith('ALSA:'):
+        return target_channels
+    alsa_dev = kodi_dev[5:] or 'sysdefault'
+
+    try:
+        out = subprocess.check_output(
+            ['pactl', 'list', 'short', 'modules'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+        )
+    except Exception as e:
+        with open(LOG, 'a') as f:
+            f.write(f"{time.strftime('%H:%M:%S')} audio pactl list err={e}\n")
+        return last_channels
+
+    vtmod_mods: list[tuple[str, int | None]] = []
+    for line in out.splitlines():
+        cols = line.split('	')
+        if len(cols) >= 3 and cols[1] == 'module-alsa-sink' and 'name=vtmod' in cols[2]:
+            m_ch = re.search(r'\bchannels=(\d+)', cols[2])
+            vtmod_mods.append((cols[0], int(m_ch.group(1)) if m_ch else None))
+
+    if len(vtmod_mods) == 1 and vtmod_mods[0][1] == target_channels:
+        return target_channels
+
+    for mod_id, _ in vtmod_mods:
+        subprocess.run(
+            ['pactl', 'unload-module', mod_id],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+        )
+
+    res = subprocess.run(
+        [
+            'pactl',
+            'load-module',
+            'module-alsa-sink',
+            f'device={alsa_dev}',
+            'name=vtmod',
+            f'channels={target_channels}',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=2.0,
+    )
+    if res.returncode == 0:
+        new_id = res.stdout.strip()
+        with open(LOG, 'a') as f:
+            f.write(f"{time.strftime('%H:%M:%S')} audio channels={target_channels} -> mod {new_id}\n")
+        return target_channels
+
+    with open(LOG, 'a') as f:
+        f.write(
+            f"{time.strftime('%H:%M:%S')} audio load failed (ch={target_channels}): {res.stderr.strip()}\n"
+        )
+    return last_channels
 
 
 def get_available_rates(available_modes: list[str], w: int, h: int) -> list[tuple[float, str]]:
@@ -253,14 +321,16 @@ def apply_display_state(
 
 def main() -> None:
     last_applied: tuple[str, str, str, int] | None = None
+    last_audio_channels: int | None = None
     default_rr_by_out: dict[str, str] = {}
     session_state: dict[str, bool] = {'played_video': False}
     bitdepth = get_max_bitdepth()
 
     while True:
+        cm, fps_token, audio_channels = parse_state()
+        last_audio_channels = apply_audio_channels(audio_channels, last_audio_channels)
         sock = find_sock()
         if sock:
-            cm, fps_token = parse_state()
             try:
                 last_applied = apply_display_state(
                     sock, cm, fps_token, bitdepth, default_rr_by_out, last_applied, session_state

@@ -17,17 +17,22 @@ setup_pulse() {
   [ "${KODI_AUDIO_DEVICE%%:*}" != "ALSA" ] && return
   AUDIODEV="${KODI_AUDIO_DEVICE#ALSA:}"
   AUDIODEV="${AUDIODEV:-sysdefault}"
-  echo "using 6ch ALSA audio device ${AUDIODEV}"
-  PA_UNLOAD=$(pactl load-module module-alsa-sink device="${AUDIODEV}" name="vtmod" channels=6)
+  echo "using 2ch ALSA audio device ${AUDIODEV}"
+  PA_UNLOAD=$(pactl load-module module-alsa-sink device="${AUDIODEV}" name="vtmod" channels=2)
   if [ $? -ne 0 ]; then
-    echo "failed to load 6ch pulseaudio module for alsa device ${AUDIODEV}"
+    echo "failed to load 2ch pulseaudio module for alsa device ${AUDIODEV}"
     PA_UNLOAD=""
   fi
 }
 
 cleanup_pulse() {
-  if [ -n "${PA_UNLOAD}" ]; then
-    pactl unload-module "${PA_UNLOAD}"
+  VTMOD_PA_IDS=$(pactl list short modules 2>/dev/null | awk '/name=vtmod/ {print $1}')
+  if [ -n "${VTMOD_PA_IDS}" ]; then
+    for _id in ${VTMOD_PA_IDS}; do
+      pactl unload-module "${_id}" 2>/dev/null || true
+    done
+  elif [ -n "${PA_UNLOAD}" ]; then
+    pactl unload-module "${PA_UNLOAD}" 2>/dev/null || true
   fi
   case "${KODI_AUDIO_DEVICE}" in
     ALSA:*)
