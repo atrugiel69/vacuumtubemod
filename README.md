@@ -35,7 +35,7 @@ Starting with `flatpak.vacuumtubemod` `v1.3.2` and `tools.hyprland` `1.1.2`, Hyp
 - **User override**: `/storage/.config/hypr/hyprland.conf` is no longer auto-copied on first launch. If you create that file yourself, it takes full precedence over the add-on default.
 - **One-time migration from `<= v1.3.1`**: Previous versions auto-copied `hyprland.conf` into `/storage/.config/hypr/hyprland.conf` on first launch, which prevented add-on config updates from taking effect. On the first launch of `v1.3.2`, any existing `/storage/.config/hypr/hyprland.conf` is automatically renamed once to `/storage/.config/hypr/hyprland.bak` so your system switches to the updated add-on default:
   - **If you never edited `hyprland.conf`**: No action is needed (you may optionally delete `/storage/.config/hypr/hyprland.bak`).
-  - **If you had custom edits** (for example, a fixed display mode or custom volume keybinds): Copy the new add-on default and reapply your customizations from the backup:
+  - **If you had custom edits** (for example, a fixed display mode or custom volume keybinds): Copy the new add-on default (the only addition compared to `1.1.1` is the `KODI_KEYBOARD_LAYOUT` / `input.kb_layout` entry) and reapply your customizations from the backup:
 
         cp /storage/.kodi/addons/tools.hyprland/config/hyprland.conf /storage/.config/hypr/hyprland.conf
         # Reapply your custom lines from /storage/.config/hypr/hyprland.bak into /storage/.config/hypr/hyprland.conf
