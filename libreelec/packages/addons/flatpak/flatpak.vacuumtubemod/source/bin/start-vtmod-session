@@ -85,15 +85,23 @@ cat <<EOF > "${SESSION_RUNNER}"
 #!/bin/sh
 unset LD_LIBRARY_PATH
 export VTMOD_HDR_STATE_FILE="${USER_DATA_DIR}/hdr_state"
+export VTMOD_REMOTE_KEYMAP_FILE="${USER_DATA_DIR}/remote_keymap.json"
 export KODI_FLATPAK_PULSEAUDIO=no
 export KODI_DISPLAY_CONFIG="default"
 "${VTMOD_ADDON_DIR}/bin/hdr-watcher.py" &
 HDR_WATCHER_PID=\$!
+"${VTMOD_ADDON_DIR}/bin/remote-remapper.py" &
+REMOTE_REMAPPER_PID=\$!
 "${EH_DIR}/bin/wayland-session-helper" \\
   "${FP_DIR}/bin/flatpak-run-wrapper" --system --filesystem="${DATA_DIR}" "${APP_ID}" \\
   --no-sandbox --try-supported-channel-layouts --disable-features=AudioServiceOutOfProcess \\
   --user-data-dir="${USER_DATA_DIR}" --ozone-platform=wayland
-kill -TERM "\${HDR_WATCHER_PID}" 2>/dev/null || true
+kill -TERM "\${REMOTE_REMAPPER_PID}" "\${HDR_WATCHER_PID}" 2>/dev/null || true
+for _i in 1 2 3 4 5 6 7 8 9 10; do
+  kill -0 "\${REMOTE_REMAPPER_PID}" 2>/dev/null || break
+  sleep 0.05
+done
+kill -KILL "\${REMOTE_REMAPPER_PID}" 2>/dev/null || true
 python3 -c 'import glob, os, socket; socks = glob.glob(f"/run/user/{os.getuid()}/hypr/*/.socket.sock"); s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(max(socks, key=os.path.getmtime)); s.sendall(b"dispatch exit")' 2>/dev/null || true
 sleep 1
 killall -TERM start-hyprland Hyprland 2>/dev/null || true
